@@ -609,11 +609,15 @@
       border-radius: 18px;
     }
 
-    .main-thing-box input[type="text"] {
-      background: rgba(255, 255, 255, 0.8);
+    .main-thing-box textarea {
+      background: rgba(255, 255, 255, 0.85);
       border: none;
       font-weight: 700;
       color: var(--primary);
+      min-height: 44px;
+      padding: 8px 12px;
+      line-height: 1.35;
+      resize: none;
     }
 
     /* Checkboxes & Switches */
@@ -704,9 +708,10 @@
 
     .task-row {
       display: flex;
+      flex-wrap: wrap;
       align-items: flex-start;
-      gap: 10px;
-      padding: 12px 14px;
+      gap: 6px 10px;
+      padding: 10px 12px;
       background: var(--surface-soft);
       border-radius: 18px;
       border: 1px solid transparent;
@@ -726,23 +731,38 @@
     }
 
     .task-body {
-      flex: 1;
+      flex: 1 1 calc(100% - 36px);
       min-width: 0;
     }
 
     .task-title {
       font-weight: 600;
-      font-size: 14.5px;
-      word-break: break-word;
+      font-size: 13.5px;
+      line-height: 1.35;
+      word-break: normal;
+      overflow-wrap: break-word;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .task-footer {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 4px;
+      border-top: 1px solid rgba(31, 58, 18, 0.05);
     }
 
     .task-meta {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
       flex-wrap: wrap;
-      margin-top: 4px;
-      font-size: 12px;
+      font-size: 11.5px;
       color: var(--text-muted);
     }
 
@@ -751,6 +771,82 @@
       align-items: center;
       gap: 4px;
       flex-shrink: 0;
+      margin-left: auto;
+    }
+
+    @media (max-width: 767px) {
+      .container {
+        padding: 12px 12px 24px;
+      }
+      .section-hero {
+        padding: 18px 16px;
+        margin-bottom: 14px;
+      }
+      .hero-title {
+        font-size: 24px;
+      }
+      .hero-sub {
+        font-size: 13px;
+      }
+      .stat-pill {
+        padding: 8px 12px;
+        min-width: 86px;
+      }
+      .stat-val {
+        font-size: 18px;
+      }
+      .card {
+        padding: 16px;
+        border-radius: 22px;
+        margin-bottom: 14px;
+      }
+      .card-title {
+        font-size: 16px;
+      }
+      .prompt-box {
+        padding: 13px;
+        margin-bottom: 10px;
+      }
+      .prompt-question {
+        font-size: 13px;
+        line-height: 1.38;
+        margin-bottom: 8px;
+      }
+      .prompt-box textarea {
+        font-size: 12.5px;
+        min-height: 62px;
+        padding: 8px 11px;
+      }
+      .quote-box {
+        padding: 11px 12px;
+        margin-bottom: 10px;
+      }
+      .quote-text {
+        font-size: 12.5px;
+        line-height: 1.4;
+      }
+      .quote-meta {
+        font-size: 11px;
+        flex-wrap: wrap;
+      }
+      .main-thing-box {
+        padding: 10px 12px;
+      }
+      .main-thing-box textarea {
+        font-size: 13px;
+        line-height: 1.35;
+      }
+      .task-row {
+        padding: 9px 11px;
+        border-radius: 16px;
+      }
+      .task-title {
+        font-size: 13px;
+        line-height: 1.3;
+      }
+      .to-create-scroll {
+        max-height: 230px;
+      }
     }
 
     .mini-action {
@@ -1300,6 +1396,7 @@
       const CABINET_ROW_ID = 'mari_main_cabinet_v1';
       let syncTimer = null;
       let isSyncing = false;
+      let lastSyncError = '';
 
       // Helpers for dates
       function formatISODate(d) {
@@ -1796,31 +1893,52 @@
         return merged;
       }
 
+      function getSupabaseHeaders(extra = {}) {
+        const h = Object.assign({ 'apikey': SUPABASE_KEY }, extra);
+        if (SUPABASE_KEY.startsWith('eyJ')) {
+          h['Authorization'] = 'Bearer ' + SUPABASE_KEY;
+        }
+        return h;
+      }
+
       async function pushToCloud() {
         try {
           isSyncing = true;
           setSyncBadge('☁ …', 'Сохраняю в облако...');
-          const res = await fetch(`${SUPABASE_URL}/rest/v1/cabinet_state?on_conflict=id`, {
+          const payload = JSON.stringify({
+            id: CABINET_ROW_ID,
+            data: state,
+            updated_at: new Date(state._updatedAt || Date.now()).toISOString()
+          });
+          let res = await fetch(`${SUPABASE_URL}/rest/v1/cabinet_state?on_conflict=id`, {
             method: 'POST',
-            headers: {
-              'apikey': SUPABASE_KEY,
-              'Authorization': 'Bearer ' + SUPABASE_KEY,
+            headers: getSupabaseHeaders({
               'Content-Type': 'application/json',
               'Prefer': 'resolution=merge-duplicates,return=minimal'
-            },
-            body: JSON.stringify({
-              id: CABINET_ROW_ID,
-              data: state,
-              updated_at: new Date(state._updatedAt || Date.now()).toISOString()
-            })
+            }),
+            body: payload
           });
+          if (!res.ok) {
+            res = await fetch(`${SUPABASE_URL}/rest/v1/cabinet_state?id=eq.${encodeURIComponent(CABINET_ROW_ID)}`, {
+              method: 'PATCH',
+              headers: getSupabaseHeaders({
+                'Content-Type': 'application/json',
+                'Prefer': 'return=minimal'
+              }),
+              body: payload
+            });
+          }
           if (res.ok) {
+            lastSyncError = '';
             setSyncBadge('☁ Ок', 'Синхронизировано с облаком');
           } else {
-            setSyncBadge('☁ !', 'Ошибка синхронизации (' + res.status + ')');
+            const errTxt = await res.text().catch(() => '');
+            lastSyncError = `Код ${res.status}: ${errTxt.slice(0, 80)}`;
+            setSyncBadge('☁ !', lastSyncError);
           }
         } catch (e) {
-          setSyncBadge('☁ Офлайн', 'Нет связи с облаком — сохранено локально');
+          lastSyncError = 'Нет сети или открыто в предпросмотре чата';
+          setSyncBadge('☁ Офлайн', lastSyncError);
         } finally {
           isSyncing = false;
         }
@@ -1832,15 +1950,16 @@
           isSyncing = true;
           if (manual) setSyncBadge('☁ …', 'Проверяю облако...');
           const res = await fetch(`${SUPABASE_URL}/rest/v1/cabinet_state?id=eq.${encodeURIComponent(CABINET_ROW_ID)}&select=data,updated_at`, {
-            headers: {
-              'apikey': SUPABASE_KEY,
-              'Authorization': 'Bearer ' + SUPABASE_KEY
-            }
+            headers: getSupabaseHeaders()
           });
           if (!res.ok) {
-            setSyncBadge('☁ !', 'Не удалось загрузить из облака');
+            const errTxt = await res.text().catch(() => '');
+            lastSyncError = `Код ${res.status}: ${errTxt.slice(0, 80)}`;
+            setSyncBadge('☁ !', lastSyncError);
+            if (manual) showToast('Ошибка облака: ' + lastSyncError);
             return;
           }
+          lastSyncError = '';
           const rows = await res.json();
           if (Array.isArray(rows) && rows.length > 0 && rows[0].data) {
             const cloudData = rows[0].data;
@@ -1872,7 +1991,9 @@
             if (manual) showToast('Кабинет сохранён в облако ☁');
           }
         } catch (e) {
-          setSyncBadge('☁ Офлайн', 'Нет связи с облаком — работает локально');
+          lastSyncError = 'В предпросмотре чата сеть ограничена — на GitHub Pages работает облако';
+          setSyncBadge('☁ Офлайн', lastSyncError);
+          if (manual) showToast(lastSyncError);
         } finally {
           isSyncing = false;
         }
@@ -2374,7 +2495,7 @@
                 <div style="font-size:12.5px;font-weight:800;color:var(--primary);margin-bottom:6px;text-transform:uppercase;letter-spacing:0.05em;">Одно главное дело на сегодня</div>
                 <div class="main-thing-box">
                   <button class="check-btn ${state.dayStart.mainThingDone ? 'checked' : ''}" id="btnToggleMainThing">${state.dayStart.mainThingDone ? '✓' : ''}</button>
-                  <input type="text" id="mainThingInput" value="${esc(state.dayStart.mainThing)}" placeholder="Одно самое важное действие..." />
+                  <textarea id="mainThingInput" rows="2" placeholder="Одно самое важное действие...">${esc(state.dayStart.mainThing)}</textarea>
                 </div>
               </div>
 
@@ -2513,15 +2634,17 @@
             <button class="check-btn ${task.done ? 'checked' : ''}" data-toggle-task="${task.id}">${task.done ? '✓' : ''}</button>
             <div class="task-body">
               <div class="task-title">${esc(task.title)}</div>
+            </div>
+            <div class="task-footer">
               <div class="task-meta">
                 ${task.time ? `<span class="pill">${esc(task.time)}</span>` : ''}
                 ${proj ? `<span class="pill lilac">${esc(proj.name.split(' ')[0])}</span>` : ''}
               </div>
-            </div>
-            <div class="task-actions">
-              ${showTomorrowBtn ? `<button class="mini-action" data-move-tomorrow="${task.id}" title="Перенести на завтра">→ завтра</button>` : ''}
-              <button class="mini-action" data-edit-task="${task.id}" title="Редактировать">✎</button>
-              <button class="mini-action del" data-del-task="${task.id}" title="Удалить">✕</button>
+              <div class="task-actions">
+                ${showTomorrowBtn ? `<button class="mini-action" data-move-tomorrow="${task.id}" title="Перенести на завтра">→ завтра</button>` : ''}
+                <button class="mini-action" data-edit-task="${task.id}" title="Редактировать">✎</button>
+                <button class="mini-action del" data-del-task="${task.id}" title="Удалить">✕</button>
+              </div>
             </div>
           </div>
         `;
@@ -2594,16 +2717,18 @@
                     <button class="check-btn ${item.done ? 'checked' : ''}" data-toggle-task="${item.id}">${item.done ? '✓' : ''}</button>
                     <div class="task-body">
                       <div class="task-title">${esc(item.title)}</div>
+                    </div>
+                    <div class="task-footer">
                       <div class="task-meta">
                         ${item.date ? `<span class="pill lime">${esc(item.date)}</span>` : '<span class="pill">без даты</span>'}
                         ${item.time ? `<span class="pill">${esc(item.time)}</span>` : ''}
                         ${proj ? `<span class="pill lilac">${esc(proj.name.split(' ')[0])}</span>` : ''}
                         ${item.date && item.time ? '<span class="pill dark">в плане недели</span>' : ''}
                       </div>
-                    </div>
-                    <div class="task-actions">
-                      <button class="mini-action" data-edit-task="${item.id}" title="Редактировать">✎</button>
-                      <button class="mini-action del" data-del-task="${item.id}" title="Удалить">✕</button>
+                      <div class="task-actions">
+                        <button class="mini-action" data-edit-task="${item.id}" title="Редактировать">✎</button>
+                        <button class="mini-action del" data-del-task="${item.id}" title="Удалить">✕</button>
+                      </div>
                     </div>
                   </div>
                 `;
@@ -2761,17 +2886,19 @@
                     <div class="task-list">
                       ${posts.length ? posts.map(p => `
                         <div class="task-row" style="background:#FFFFFF;">
-                          <div class="task-body">
+                          <div class="task-body" style="flex:1 1 100%;">
                             <div class="task-title">${esc(p.title)}</div>
+                          </div>
+                          <div class="task-footer">
                             <div class="task-meta">
                               <span class="pill lime">${esc(p.format)}</span>
                               ${p.date ? `<span class="pill">${esc(p.date)}</span>` : ''}
                               <span class="pill">${esc(p.status)}</span>
                             </div>
-                          </div>
-                          <div class="task-actions">
-                            <button class="mini-action" data-edit-post="${p.id}">✎</button>
-                            <button class="mini-action del" data-del-post="${p.id}">✕</button>
+                            <div class="task-actions">
+                              <button class="mini-action" data-edit-post="${p.id}">✎</button>
+                              <button class="mini-action del" data-del-post="${p.id}">✕</button>
+                            </div>
                           </div>
                         </div>
                       `).join('') : '<div class="empty-note" style="background:#FFFFFF;">Пока нет публикаций</div>'}
@@ -2946,14 +3073,16 @@
                       <button class="check-btn ${task.done ? 'checked' : ''}" data-toggle-task="${task.id}">${task.done ? '✓' : ''}</button>
                       <div class="task-body">
                         <div class="task-title">${esc(task.title)}</div>
+                      </div>
+                      <div class="task-footer">
                         <div class="task-meta">
                           <span class="pill lime">${esc(task.date)}</span>
                           ${task.time ? `<span class="pill">${esc(task.time)}</span>` : ''}
                         </div>
-                      </div>
-                      <div class="task-actions">
-                        <button class="mini-action" data-edit-task="${task.id}">✎</button>
-                        <button class="mini-action del" data-del-task="${task.id}">✕</button>
+                        <div class="task-actions">
+                          <button class="mini-action" data-edit-task="${task.id}">✎</button>
+                          <button class="mini-action del" data-del-task="${task.id}">✕</button>
+                        </div>
                       </div>
                     </div>
                   `).join('') : '<div class="empty-note">Нет задач с датой</div>'}
@@ -2978,7 +3107,7 @@
                 </div>
                 <div class="field">
                   <label>Текущий статус</label>
-                  <input type="text" id="projStatusInput" value="${esc(currentProj.status)}" />
+                  <textarea id="projStatusInput" rows="2" style="min-height:52px;line-height:1.4;resize:vertical;">${esc(currentProj.status)}</textarea>
                 </div>
                 <div class="field">
                   <label>План недели по проекту</label>
