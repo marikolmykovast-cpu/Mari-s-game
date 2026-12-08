@@ -144,10 +144,10 @@
     }
 
     .nav-btn {
-      padding: 8px 14px;
+      padding: 7px 11px;
       border-radius: 999px;
       font-weight: 600;
-      font-size: 14px;
+      font-size: 13px;
       color: var(--text-muted);
       display: inline-flex;
       align-items: center;
@@ -178,8 +178,8 @@
     .search-wrap {
       position: relative;
       flex: 1;
-      max-width: 280px;
-      min-width: 130px;
+      max-width: 200px;
+      min-width: 120px;
     }
 
     .search-input {
@@ -297,10 +297,10 @@
       flex-direction: column;
       align-items: center;
       gap: 3px;
-      padding: 6px 6px;
+      padding: 6px 2px;
       border-radius: 14px;
       color: var(--text-muted);
-      font-size: 10.5px;
+      font-size: 9.5px;
       font-weight: 600;
       flex: 1;
       min-width: 0;
@@ -1514,10 +1514,17 @@
           },
           dayEnd: {
             date: t,
-            wentWell: 'Заявка на экспертизу по существу отправлена! Утренний кофе в тишине задал мягкий ритм.',
-            toMove: 'Дошлифовать письмо литагентам США по книге',
+            wentWell: '',
+            toMove: '',
             closed: false
           },
+          diary: [
+            {
+              id: 'dia_1',
+              date: addDaysISO(t, -1),
+              text: 'Заявка на экспертизу по существу отправлена! Утренний кофе в тишине задал мягкий ритм.'
+            }
+          ],
           manifestations: [
             {
               id: 'man_1',
@@ -1543,6 +1550,7 @@
               feeling: 'Благодарность и ясность — заявка подана без суеты и сопротивления',
               status: 'Проявилось',
               manifested: true,
+              manifestedDate: addDaysISO(t, -1),
               energy: 10,
               targetEnergy: 10
             },
@@ -1864,7 +1872,36 @@
             }
           });
         }
+        if (!Array.isArray(merged.diary)) merged.diary = [];
         return merged;
+      }
+
+      function rolloverNewDay(saveAfter = true) {
+        const t = todayISO();
+        let changed = false;
+        if (state.dayStart && state.dayStart.date !== t) {
+          state.dayStart.date = t;
+          state.dayStart.answer = '';
+          state.dayStart.quoteIndex = ((state.dayStart.quoteIndex || 0) + 1) % BOOK_QUOTES.length;
+          if (state.dictionary && state.dictionary.length) {
+            state.wordOfDayIndex = ((state.wordOfDayIndex || 0) + 1) % state.dictionary.length;
+          }
+          // If mainThing was completed earlier, clear it; if not checked, carry it over to today
+          if (state.dayStart.mainThingDone) {
+            state.dayStart.mainThing = '';
+            state.dayStart.mainThingDone = false;
+          }
+          changed = true;
+        }
+        if (state.dayEnd && state.dayEnd.date !== t) {
+          state.dayEnd.date = t;
+          state.dayEnd.closed = false;
+          changed = true;
+        }
+        if (changed && saveAfter) {
+          saveState();
+        }
+        return changed;
       }
 
       function getSupabaseHeaders(extra = {}) {
@@ -1943,6 +1980,7 @@
               const keepTab = state.activeTab;
               const keepProj = state.activeProjectId;
               state = normalizeLoadedState(cloudData);
+              rolloverNewDay(false);
               if (!manual) {
                 state.activeTab = keepTab;
                 state.activeProjectId = keepProj;
@@ -2077,7 +2115,8 @@
         { id: 'habits', label: 'Привычки', icon: '◉' },
         { id: 'blog', label: 'Блог', icon: '◈' },
         { id: 'health', label: 'Здоровье', icon: '♡' },
-        { id: 'projects', label: 'Проекты', icon: '❖' }
+        { id: 'projects', label: 'Проекты', icon: '❖' },
+        { id: 'diary', label: 'Дневник', icon: '❦' }
       ];
 
       function renderNav() {
@@ -2278,6 +2317,7 @@
               feeling: fd.get('feeling').trim(),
               status,
               manifested: status === 'Проявилось',
+              manifestedDate: status === 'Проявилось' ? (existing && existing.manifestedDate ? existing.manifestedDate : todayISO()) : '',
               energy: existing ? (existing.energy || 0) : 0,
               targetEnergy: existing ? (existing.targetEnergy || 10) : 10
             };
@@ -2590,10 +2630,7 @@
                   <label>Что получилось сегодня</label>
                   <textarea id="dayEndWell" placeholder="Даже маленькие шаги имеют значение...">${esc(state.dayEnd.wentWell)}</textarea>
                 </div>
-                <div class="field">
-                  <label>Что спокойно перенести</label>
-                  <textarea id="dayEndMove" placeholder="Что переезжает на завтра без чувства вины...">${esc(state.dayEnd.toMove)}</textarea>
-                </div>
+
                 <button class="btn" style="width:100%;" id="btnCloseDay">${state.dayEnd.closed ? 'День уже закрыт ✨ (нажать снова)' : 'Закрыть день с благодарностью ✨'}</button>
               </div>
             </div>
@@ -2996,6 +3033,91 @@
         `;
       }
 
+      function renderDiary() {
+        const diaryEntries = (state.diary || []).slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+        const manifestedItems = (state.manifestations || []).filter(m => m.manifested);
+
+        return `
+          <section class="section-hero">
+            <div>
+              <div class="hero-kicker">дневник благодарности и проявлений</div>
+              <h1 class="hero-title">Мой Дневник</h1>
+              <p class="hero-sub">Всё, что получилось в каждом дне, и всё, что уже проявилось в твоей реальности.</p>
+            </div>
+            <div class="hero-stats">
+              <div class="stat-pill">
+                <div class="stat-val">${diaryEntries.length}</div>
+                <div class="stat-lbl">итогов дня</div>
+              </div>
+              <div class="stat-pill">
+                <div class="stat-val">${manifestedItems.length}</div>
+                <div class="stat-lbl">проявлено</div>
+              </div>
+            </div>
+          </section>
+
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title">✦ Мысли и инсайты</div>
+              <span class="pill lilac">момент сейчас</span>
+            </div>
+            <div class="field" style="margin-bottom:10px;">
+              <textarea id="diaryInsightInput" rows="3" placeholder="Запиши мысль, наблюдение или инсайт..."></textarea>
+            </div>
+            <div style="display:flex;justify-content:flex-end;">
+              <button class="btn btn-sm" id="btnSaveInsight">Готово</button>
+            </div>
+          </div>
+
+          <div class="grid-equal-2">
+            <div class="card">
+              <div class="card-head">
+                <div class="card-title">☾ Итоги дня и инсайты</div>
+                <span class="pill lime">${diaryEntries.length}</span>
+              </div>
+              <div class="task-list">
+                ${diaryEntries.length ? diaryEntries.map(entry => `
+                  <div class="task-row">
+                    <div class="task-body" style="flex:1 1 100%;">
+                      <div class="task-title">${esc(entry.text)}</div>
+                    </div>
+                    <div class="task-footer">
+                      <div class="task-meta">
+                        <span class="pill lime">${esc(entry.date ? formatRuDate(entry.date) : '')}</span>
+                        <span class="pill ${entry.type === 'Инсайт' ? 'lilac' : ''}">${esc(entry.type || 'Итог дня')}</span>
+                      </div>
+                      <div class="task-actions">
+                        <button class="mini-action" data-edit-diary="${entry.id}" title="Редактировать">✎</button>
+                        <button class="mini-action del" data-del-diary="${entry.id}" title="Удалить">✕</button>
+                      </div>
+                    </div>
+                  </div>
+                `).join('') : '<div class="empty-note">Запиши инсайт выше или закрой день на Главной</div>'}
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div class="card-title">✧ Проявлено в реальности</div>
+                <span class="pill lilac">${manifestedItems.length}</span>
+              </div>
+              <div class="task-list">
+                ${manifestedItems.length ? manifestedItems.map(m => `
+                  <div class="manifest-card manifested">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                      <span class="manifest-state">Проявилось ✓</span>
+                      ${m.manifestedDate ? `<span class="pill lime">${esc(formatRuDate(m.manifestedDate))}</span>` : ''}
+                    </div>
+                    <div style="font-weight:800;font-size:14.5px;color:var(--primary);">${esc(m.title)}</div>
+                    ${m.feeling ? `<div style="font-size:12.5px;color:var(--text-muted);">${esc(m.feeling)}</div>` : ''}
+                  </div>
+                `).join('') : '<div class="empty-note">Отметь пункт на доске проявлений как «Проявилось», и он появится здесь</div>'}
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
       function renderProjects() {
         const currentProj = state.projects.find(p => p.id === state.activeProjectId) || state.projects[0];
         const allProjTasks = state.tasks.filter(t => t.projectId === currentProj.id);
@@ -3168,10 +3290,14 @@
         const btnToggleMainThing = document.getElementById('btnToggleMainThing');
         if (btnToggleMainThing) {
           btnToggleMainThing.addEventListener('click', () => {
-            state.dayStart.mainThingDone = !state.dayStart.mainThingDone;
+            if (state.dayStart.mainThing.trim()) {
+              addStarEnergy(1);
+              showToast('Главное дело выполнено! +1 ★');
+            }
+            state.dayStart.mainThing = '';
+            state.dayStart.mainThingDone = false;
             saveState();
             render();
-            if (state.dayStart.mainThingDone) showToast('Главное дело выполнено! ✨');
           });
         }
 
@@ -3199,6 +3325,7 @@
             if (!m) return;
             m.manifested = !m.manifested;
             m.status = m.manifested ? 'Проявилось' : 'В потоке';
+            if (m.manifested) m.manifestedDate = todayISO();
             saveState();
             render();
           });
@@ -3258,26 +3385,31 @@
           });
         }
 
-        const dayEndMove = document.getElementById('dayEndMove');
-        if (dayEndMove) {
-          dayEndMove.addEventListener('input', (e) => {
-            state.dayEnd.toMove = e.target.value;
-            saveState();
-          });
-        }
-
         const btnCloseDay = document.getElementById('btnCloseDay');
         if (btnCloseDay) {
           btnCloseDay.addEventListener('click', () => {
             const t = todayISO();
+            const wellText = (state.dayEnd.wentWell || '').trim();
+            if (wellText) {
+              if (!Array.isArray(state.diary)) state.diary = [];
+              state.diary.unshift({
+                id: uid(),
+                date: t,
+                type: 'Итог дня',
+                text: wellText
+              });
+            }
+            state.dayEnd.wentWell = '';
+            state.dayEnd.toMove = '';
             state.dayEnd.closed = true;
+            state.dayEnd.date = t;
             if (!state.game) state.game = { stars: 0, todayStars: 0, lastStarDate: t, closedBonusDates: [] };
             if (!state.game.closedBonusDates) state.game.closedBonusDates = [];
-            let msg = 'День закрыт с благодарностью ✨';
+            let msg = wellText ? 'Итог сохранён в Дневник ✨' : 'День закрыт с благодарностью ✨';
             if (!state.game.closedBonusDates.includes(t)) {
               state.game.closedBonusDates.push(t);
               addStarEnergy(5);
-              msg = 'День закрыт! +5 ★ к звёздам и проявлениям ✨';
+              msg = wellText ? 'Итог в Дневнике! +5 ★ к звёздам и проявлениям ✨' : 'День закрыт! +5 ★ к звёздам ✨';
             }
             saveState();
             render();
@@ -3487,6 +3619,46 @@
             if (p) { p.weeklyPlan = e.target.value; saveState(); }
           });
         }
+
+        // DIARY bindings
+        const btnSaveInsight = document.getElementById('btnSaveInsight');
+        if (btnSaveInsight) {
+          btnSaveInsight.addEventListener('click', () => {
+            const inp = document.getElementById('diaryInsightInput');
+            const text = (inp ? inp.value : '').trim();
+            if (!text) return;
+            if (!Array.isArray(state.diary)) state.diary = [];
+            state.diary.unshift({
+              id: uid(),
+              date: todayISO(),
+              type: 'Инсайт',
+              text
+            });
+            saveState();
+            render();
+            showToast('Инсайт сохранён в Дневник ✦');
+          });
+        }
+        document.querySelectorAll('[data-edit-diary]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const entry = (state.diary || []).find(x => x.id === btn.dataset.editDiary);
+            if (!entry) return;
+            openSimpleModal('Редактировать запись дневника', entry.text, (val) => {
+              entry.text = val;
+              saveState();
+              render();
+            });
+          });
+        });
+
+        document.querySelectorAll('[data-del-diary]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.diary = (state.diary || []).filter(x => x.id !== btn.dataset.delDiary);
+            saveState();
+            render();
+            showToast('Запись удалена из дневника');
+          });
+        });
       }
 
       // Helper Modals
@@ -3822,6 +3994,7 @@
         else if (state.activeTab === 'blog') app.innerHTML = renderBlog();
         else if (state.activeTab === 'health') app.innerHTML = renderHealth();
         else if (state.activeTab === 'projects') app.innerHTML = renderProjects();
+        else if (state.activeTab === 'diary') app.innerHTML = renderDiary();
         bindEvents();
       }
 
@@ -3836,6 +4009,7 @@
         }
       });
 
+      rolloverNewDay(true);
       render();
       pullFromCloud(false);
     })();
